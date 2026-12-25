@@ -1,0 +1,8 @@
+{
+  "pack": {
+    "pack_format": 75, "supported_formats": [75,95], "min_format": 75,
+    "max_format": 95,
+    "description": "GlassGardens for NeoForge"
+  }
+}
+

@@ -1,0 +1,18 @@
+{
+  "result": {
+    "count": 1,
+    "id": "glassgarden:upgrade_2"
+  },
+  "pattern": [
+    "MGM",
+    "RCR",
+    "MGM"
+  ],
+  "key": {
+    "M": "minecraft:gold_ingot",
+    "C": "glassgarden:upgrade_1",
+    "R": "minecraft:redstone",
+    "G": "minecraft:lapis_lazuli"
+  },
+  "type": "minecraft:crafting_shaped"
+}

@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "GGG",
+    "GCG",
+    "MMM"
+  ],
+  "key": {
+    "G": "minecraft:glass",
+    "C": "minecraft:dirt",
+    "M": "minecraft:copper_ingot"
+  },
+  "result": {
+    "count": 1,
+    "id": "glassgarden:greenhouse_1"
+  }
+}

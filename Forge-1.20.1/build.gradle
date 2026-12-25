@@ -1,0 +1,51 @@
+plugins {
+ id 'java'
+ id 'net.minecraftforge.gradle' version '6.0.54'
+}
+group='glassgarden'
+version='2.0.0'
+base { archivesName='GlassGardens-Forge-1.20.1' }
+java.toolchain.languageVersion=JavaLanguageVersion.of(17)
+sourceSets.main.java.srcDirs=['java']
+sourceSets.main.resources.srcDirs=['resources']
+minecraft {
+ mappings channel:'official', version:'1.20.1'
+ runs {
+  configureEach {
+   workingDirectory project.file('run')
+   mods { glassgarden { source sourceSets.main } }
+  }
+  client {}
+  server { args '--nogui' }
+  gameTestServer { property 'forge.enabledGameTestNamespaces','glassgarden' }
+ }
+}
+dependencies { minecraft ("net.minecraftforge:forge:1.20.1-"+(findProperty("forgeVersion") ?: "47.4.28")) }
+tasks.withType(JavaCompile).configureEach { options.encoding='UTF-8' }
+jar.finalizedBy('reobfJar')
+if (project.hasProperty('withChecks')) {
+ sourceSets.main.java.srcDir 'checks/java'
+ sourceSets.main.resources.srcDir 'checks/resources'
+}
+
+
+
+
+
+
+
+repositories {
+ maven {
+  url='https://api.modrinth.com/maven'
+  content { includeGroup 'maven.modrinth' }
+ }
+}
+dependencies {
+ if(file('libs/download-jade.jar').exists() && file('libs/download-jei.jar').exists()){
+  compileOnly files('libs/download-jade.jar','libs/download-jei.jar')
+ } else {
+  compileOnly 'maven.modrinth:jade:Fsg63VLw'
+  compileOnly 'maven.modrinth:jei:8v3RFqan'
+ }
+}
+

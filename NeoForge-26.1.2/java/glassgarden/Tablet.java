@@ -1,0 +1,158 @@
+package glassgarden;
+
+import java.util.*;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtIo;
+import java.nio.file.*;
+import java.io.IOException;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.*;
+import net.minecraft.world.*;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.*;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.saveddata.SavedData;
+import net.neoforged.neoforge.network.PacketDistributor;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+
+final class Tablet extends Item {
+ Tablet(Properties p){super(p.stacksTo(1));}
+ record Rule(Item product,int fe){}
+ static Identifier id(Item i){return BuiltInRegistries.ITEM.getKey(i);}
+ static Item item(Identifier key){return key==null?null:BuiltInRegistries.ITEM.getValue(key);}
+ static class Book {
+  boolean locked;
+  final Map<Item,Rule> rules=new HashMap<>();
+  final CompoundTag missing=new CompoundTag();
+  static Book read(CompoundTag tag){
+   Book book=new Book();
+   for(String key:tag.keySet()){
+    var row=tag.getCompoundOrEmpty(key);
+    Item seed=item(Identifier.tryParse(key)),out=item(Identifier.tryParse(row.getStringOr("out","")));
+    int fe=row.getIntOr("fe",0);
+    if(seed!=null&&out!=null&&out!=Items.AIR&&out!=Garden.tablet.get()&&fe>=0&&Garden.valid(new ItemStack(seed)))
+     book.rules.put(seed,new Rule(out,fe));
+    else book.missing.put(key,row.copy());
+   }
+   return book;
+  }
+  public CompoundTag save(CompoundTag tag){
+   tag.merge(missing);
+   rules.forEach((seed,r)->{
+    var row=new CompoundTag();
+    row.putString("out",id(r.product()).toString());
+    row.putInt("fe",r.fe());
+    tag.put(id(seed).toString(),row);
+   });
+   return tag;
+  }
+ }
+ static final Path FILE=net.neoforged.fml.loading.FMLPaths.CONFIGDIR.get().resolve("glassgarden_recipes.dat");
+ static final Map<net.minecraft.server.MinecraftServer,Book> active=new WeakHashMap<>();
+ static Book load(Path file,java.util.function.Supplier<Book> legacy) throws IOException {
+  if(Files.notExists(file)){
+   Book original=legacy.get();
+   if(original==null)return new Book();
+   write(file,original);
+   return Book.read(original.save(new CompoundTag()));
+  }
+  return Book.read(NbtIo.readCompressed(file,net.minecraft.nbt.NbtAccounter.unlimitedHeap()));
+ }
+ static void write(Path file,Book book) throws IOException {
+  Path tmp=Files.createTempFile(file.getParent(),"glassgarden-",".tmp");
+  try{
+   NbtIo.writeCompressed(book.save(new CompoundTag()),tmp);
+   try{Files.move(tmp,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}
+   catch(AtomicMoveNotSupportedException e){Files.move(tmp,file,StandardCopyOption.REPLACE_EXISTING);}
+  }finally{Files.deleteIfExists(tmp);}
+ }
+ static Book book(ServerLevel level){
+  return active.computeIfAbsent(level.getServer(),server->{
+   try{
+    return load(FILE,()->null);
+   }catch(IOException|RuntimeException e){
+    com.mojang.logging.LogUtils.getLogger().error("Cannot load global GlassGardens recipes",e);
+    Book fallback=new Book();
+    fallback.locked=true;
+    return fallback;
+   }
+  });
+ }
+ record Edit(Identifier seed,Identifier out,int fe) implements CustomPacketPayload{
+  static final Type<Edit> ID=new Type<>(Identifier.fromNamespaceAndPath("glassgarden","edit"));
+  public Type<Edit> type(){return ID;}
+ }
+ record Sync(CompoundTag data,boolean open) implements CustomPacketPayload{
+  static final Type<Sync> ID=new Type<>(Identifier.fromNamespaceAndPath("glassgarden","sync"));
+  public Type<Sync> type(){return ID;}
+ }
+ static Book client=new Book();
+ static Runnable recipesChanged=()->{};
+ static void register(net.neoforged.bus.api.IEventBus bus){
+  bus.addListener((net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent e)->{
+   var r=e.registrar("1");
+   r.playToServer(Edit.ID,StreamCodec.<RegistryFriendlyByteBuf,Edit>of((b,m)->{
+    b.writeUtf(m.seed.toString());b.writeUtf(m.out.toString());b.writeInt(m.fe);
+   },b->new Edit(Identifier.parse(b.readUtf()),Identifier.parse(b.readUtf()),b.readInt())),
+   (m,c)->apply((ServerPlayer)c.player(),m));
+   r.playToClient(Sync.ID,StreamCodec.<RegistryFriendlyByteBuf,Sync>of((b,m)->{
+    b.writeNbt(m.data);b.writeBoolean(m.open);
+   },b->new Sync(b.readNbt(),b.readBoolean())),(m,c)->{
+    var next=Book.read(m.data);
+    boolean changed=!next.rules.equals(client.rules);
+    client=next;
+    if(changed)recipesChanged.run();
+    if(m.open)GardenClient.openTablet();
+   });
+  });
+  NeoForge.EVENT_BUS.addListener(Tablet::login);
+ }
+ static void login(PlayerEvent.PlayerLoggedInEvent event){
+  if(event.getEntity() instanceof ServerPlayer p)sync(p,false);
+ }
+ static void sync(ServerPlayer p,boolean open){
+  PacketDistributor.sendToPlayer(p,new Sync(book(p.level()).save(new CompoundTag()),open));
+ }
+ public InteractionResult use(Level level,Player player,InteractionHand hand){
+  var held=player.getItemInHand(hand);
+  if(!player.isCreative())return InteractionResult.FAIL;
+  if(player instanceof ServerPlayer p)sync(p,true);
+  return InteractionResult.SUCCESS;
+ }
+ static void apply(ServerPlayer p,Edit edit){
+  if(p==null||!p.isCreative()||!p.isHolding(Garden.tablet.get()))return;
+  Item seed=item(edit.seed),out=item(edit.out);
+  if(seed==null||!Garden.valid(new ItemStack(seed)))return;
+  Book current=book(p.level());
+  if(current.locked){p.sendSystemMessage(Component.translatable("glassgarden.io"),true);return;}
+  Book book=Book.read(current.save(new CompoundTag()));
+  if(edit.fe==-1)book.rules.remove(seed);
+  else {
+   if(out==null||out==Items.AIR||out==Garden.tablet.get()||!out.isEnabled(p.level().enabledFeatures())
+      ||edit.fe<0||edit.fe>Math.max(Garden.capacity(1),Math.max(Garden.capacity(2),Math.max(Garden.capacity(3),Garden.capacity(4))))){
+    p.sendSystemMessage(Component.translatable("glassgarden.invalid"),true);return;
+   }
+   book.rules.put(seed,new Rule(out,edit.fe));
+  }
+  book.missing.remove(edit.seed.toString());
+  try{write(FILE,book);}
+  catch(IOException e){
+   com.mojang.logging.LogUtils.getLogger().error("Cannot save GlassGardens recipes",e);
+   p.sendSystemMessage(Component.translatable("glassgarden.io"),true);return;
+  }
+  active.put(p.level().getServer(),book);
+  PacketDistributor.sendToAllPlayers(new Sync(book.save(new CompoundTag()),false));
+  p.sendSystemMessage(Component.translatable(edit.fe==-1?"glassgarden.reset":"glassgarden.saved"),true);
+ }
+}
+
+
+
+
+

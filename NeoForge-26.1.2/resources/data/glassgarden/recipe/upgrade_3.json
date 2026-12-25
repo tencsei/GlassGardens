@@ -1,0 +1,18 @@
+{
+  "result": {
+    "count": 1,
+    "id": "glassgarden:upgrade_3"
+  },
+  "pattern": [
+    "MGM",
+    "RCR",
+    "MGM"
+  ],
+  "key": {
+    "M": "minecraft:diamond",
+    "C": "glassgarden:upgrade_2",
+    "R": "minecraft:redstone",
+    "G": "minecraft:amethyst_shard"
+  },
+  "type": "minecraft:crafting_shaped"
+}

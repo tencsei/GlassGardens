@@ -1,0 +1,17 @@
+{
+  "type": "glassgarden:upgrade_house",
+  "pattern": [
+    "GGG",
+    "GCG",
+    "MMM"
+  ],
+  "key": {
+    "G": "minecraft:glass",
+    "C": "glassgarden:greenhouse_2",
+    "M": "minecraft:gold_ingot"
+  },
+  "result": {
+    "count": 1,
+    "id": "glassgarden:greenhouse_3"
+  }
+}

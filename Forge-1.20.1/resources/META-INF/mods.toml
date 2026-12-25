@@ -1,0 +1,26 @@
+modLoader="javafml"
+loaderVersion="[47,48)"
+license="MIT"
+[[mods]]
+modId="glassgarden"
+version="2.0.0"
+displayName="GlassGardens"
+description="Four greenhouse tiers with automatic crop export."
+[[dependencies.glassgarden]]
+modId="minecraft"
+mandatory=true
+versionRange="[1.20.1]"
+ordering="NONE"
+side="BOTH"
+[[dependencies.glassgarden]]
+modId="forge"
+mandatory=true
+versionRange="[47.4.10,48)"
+ordering="NONE"
+side="BOTH"
+
+
+
+
+
+

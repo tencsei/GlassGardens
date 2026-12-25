@@ -1,0 +1,18 @@
+modLoader="javafml"
+loaderVersion="[1,)"
+license="MIT"
+[[mods]]
+modId="glassgarden"
+version="2.0.0"
+displayName="GlassGardens"
+description="Four powered greenhouses with automatic export and configurable growing recipes."
+[[dependencies.glassgarden]]
+modId="minecraft"
+type="required"
+versionRange="[26.1.2]"
+side="BOTH"
+[[dependencies.glassgarden]]
+modId="neoforge"
+type="required"
+versionRange="[26.1.2.130,)"
+side="BOTH"

@@ -1,0 +1,26 @@
+{
+  "result": {
+    "count": 1,
+    "id": "glassgarden:upgrade_1"
+  },
+  "pattern": [
+    "MGM",
+    "RCR",
+    "MGM"
+  ],
+  "key": {
+    "M": {
+      "item": "minecraft:iron_ingot"
+    },
+    "C": {
+      "item": "minecraft:redstone"
+    },
+    "R": {
+      "item": "minecraft:redstone"
+    },
+    "G": {
+      "item": "minecraft:emerald"
+    }
+  },
+  "type": "minecraft:crafting_shaped"
+}

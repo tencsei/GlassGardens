@@ -1,0 +1,31 @@
+plugins {
+ id 'java'
+ id 'net.neoforged.moddev' version '2.0.151'
+}
+group='glassgarden'
+version='2.0.0'
+base { archivesName="GlassGardens-NeoForge-"+mc }
+java.toolchain.languageVersion=JavaLanguageVersion.of(21)
+sourceSets.main.java.srcDirs=["java"]
+sourceSets.main.resources.srcDirs=["resources"]
+neoForge {
+ version=neo
+ mods { glassgarden { sourceSet sourceSets.main } }
+ runs { client {client()}; server {server()} }
+}
+
+repositories { maven { url='https://api.modrinth.com/maven';content {includeGroup 'maven.modrinth'} } }
+dependencies {
+ if(file('../libs/jei-'+mc+'.jar').exists() && file('../libs/jade-'+mc+'.jar').exists()){
+  compileOnly files('../libs/jei-'+mc+'.jar','../libs/jade-'+mc+'.jar')
+ }else{
+  compileOnly 'maven.modrinth:jei:Svi1xiWk'
+  compileOnly 'maven.modrinth:jade:LDFqgwEA'
+ }
+}
+jar {exclude 'glassgarden/GardenTests*','data/glassgarden/structure/empty.nbt'}
+
+tasks.withType(JavaCompile).configureEach { options.encoding="UTF-8";options.compilerArgs+=["-Xmaxerrs","500"] }
+neoForge.runs { smoke { type='gameTestServer' } }
+if(project.hasProperty('withChecks')){sourceSets.main.java.srcDir 'checks/java'; sourceSets.main.resources.srcDir 'checks/resources'}
+
