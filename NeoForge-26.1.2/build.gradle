@@ -3,7 +3,7 @@ plugins {
  id 'net.neoforged.moddev' version '2.0.151'
 }
 group='glassgarden'
-version='2.0.0'
+version='2.1.0'
 base { archivesName="GlassGardens-NeoForge-"+mc }
 java.toolchain.languageVersion=JavaLanguageVersion.of(25)
 sourceSets.main.java.srcDirs=["java"]
@@ -28,4 +28,3 @@ jar {exclude 'glassgarden/GardenTests*','data/glassgarden/structure/empty.nbt'}
 tasks.withType(JavaCompile).configureEach { options.encoding="UTF-8";options.compilerArgs+=["-Xmaxerrs","500"] }
 neoForge.runs { smoke { type='gameTestServer' } }
 if(project.hasProperty('withChecks')){sourceSets.main.java.srcDir 'checks/java'; sourceSets.main.resources.srcDir 'checks/resources'}
-

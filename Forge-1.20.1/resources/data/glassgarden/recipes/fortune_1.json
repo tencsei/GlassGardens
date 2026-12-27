@@ -1,0 +1,19 @@
+{
+  "result": {
+    "item": "glassgarden:fortune_1"
+  },
+  "pattern": [
+    " G ",
+    "GCG",
+    " G "
+  ],
+  "key": {
+    "G": {
+      "item": "minecraft:amethyst_shard"
+    },
+    "C": {
+      "item": "glassgarden:upgrade_1"
+    }
+  },
+  "type": "minecraft:crafting_shaped"
+}

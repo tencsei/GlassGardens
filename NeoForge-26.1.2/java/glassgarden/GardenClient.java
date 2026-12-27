@@ -20,6 +20,7 @@ public class GardenClient {
   private final ArrayList<Row> rows=new ArrayList<>();
   private static final int PAGE=6;
   private int page;
+  private boolean automation;
   private boolean browsing,consumeRelease;
   private final net.minecraft.resources.Identifier texture,module;
   private final int accent,extra;
@@ -57,9 +58,12 @@ public class GardenClient {
     int x=228+i*6;
     g.fill(x,66,x+3,71,light);g.fill(x,66,x+3,67,0xffeeeeff);
    }
-   label(g,Component.translatable("glassgarden.module"),15,accent);
-   label(g,Component.translatable("glassgarden.speed"),81,0xffaebac5);
-   label(g,Component.literal("+"+menu.stat(6,1)+"%"),92,light);
+   label(g,Component.translatable("glassgarden.controls"),15,accent);
+   int kind=installed.getItem() instanceof Garden.Chip ch?ch.kind:0;
+   int level=installed.getItem() instanceof Garden.Chip ch?ch.tier*installed.getCount():0;
+   int percent=switch(kind){case 1->-3*level;case 2->5*level;case 3->3*level;default->(int)menu.stat(6,1);};
+   label(g,Component.translatable("glassgarden.kind"+kind),81,0xffaebac5);
+   label(g,Component.literal((percent<0?"":"+")+percent+"%"),92,light);
    label(g,Component.translatable("glassgarden.cycle"),110,0xffaebac5);
    long ticks=menu.stat(4,2);
    String seconds=java.math.BigDecimal.valueOf(ticks*5,2).stripTrailingZeros().toPlainString();
@@ -89,7 +93,7 @@ public class GardenClient {
    if(menu.problem.get()!=0&&((u>=215&&u<287&&v>=176&&v<192)||(u>=20&&u<76&&v>=66+extra&&v<=75+extra)))
     g.setTooltipForNextFrame(font,Component.translatable("glassgarden.problem"+menu.problem.get()),mx,my);
    if(u>=222&&u<280){
-    if(v>=77&&v<162)g.setTooltipForNextFrame(font,Component.translatable("glassgarden.chipinfo",menu.stat(6,1),menu.stat(7,1)),mx,my);
+    if(v>=77&&v<162)g.setTooltipForNextFrame(font,Component.translatable("glassgarden.effect"+(menu.bag.getItem(menu.total-1).getItem() instanceof Garden.Chip ch?ch.kind:0),menu.stat(6,1),(short)menu.stat(7,1)),mx,my);
     else if(v>=12&&v<75&&(hoveredSlot==null||!hoveredSlot.hasItem()))
      g.setTooltipForNextFrame(font,Component.translatable("glassgarden.hint"),mx,my);
    }
@@ -105,7 +109,7 @@ public class GardenClient {
   private boolean sprout(double x,double y){
    return x>=leftPos+38&&x<leftPos+58&&y>=topPos+extra+76&&y<topPos+extra+96;
   }
-  private void openBook(){
+  private void openBook(){automation=false;
    var seeds=new LinkedHashSet<Item>();
    for(int i=0;i<Garden.inputs(menu.t);i++){
     var s=menu.bag.getItem(i);
@@ -122,6 +126,7 @@ public class GardenClient {
     var rule=Tablet.client.rules.get(item);
     Item product=rule==null?Garden.exampleProduct(seed):rule.product();
     rows.add(new Row(seed,product==Items.AIR?ItemStack.EMPTY:new ItemStack(product)));
+    if(rule!=null&&rule.second()!=Items.AIR)rows.add(new Row(seed,new ItemStack(rule.second())));
    }
    page=0;
    browsing=true;
@@ -130,10 +135,18 @@ public class GardenClient {
   private void turn(int by){page=Math.max(0,Math.min(page+by,pages()-1));}
   @Override public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event,boolean twice){double ax=event.x(),ay=event.y();int btn=event.button();
    if(!browsing){
+    if(btn==0&&ax>=leftPos+215&&ax<leftPos+287&&ay>=topPos+5&&ay<topPos+30&&menu.getCarried().isEmpty()){
+     automation=browsing=consumeRelease=true;return true;
+    }
     if(btn!=0||!sprout(ax,ay)||!menu.getCarried().isEmpty())return super.mouseClicked(event,twice);
     openBook();
    }else if(btn==0){
     double x=ax-leftPos-39,y=ay-topPos-extra/2;
+    if(automation&&y>=26&&y<187&&x>=9&&x<203){
+     int row=(int)(y-26)/23;
+     if(minecraft.gameMode!=null)minecraft.gameMode.handleInventoryButtonClick(menu.containerId,row);
+     return true;
+    }
     if(x>=184&&x<204&&y>=5&&y<23)browsing=false;
     else if(y>=168&&y<188){
      if(x>=10&&x<43)turn(-1);
@@ -191,8 +204,17 @@ public class GardenClient {
    g.fill(x,y,x+212,y+194,0xff070a0e);
    g.fill(x+1,y+1,x+211,y+193,accent);
    g.fill(x+2,y+2,x+210,y+192,0xff20252c);
-   g.centeredText(font,Component.translatable("glassgarden.recipes"),x+106,y+9,0xffffffff);
+   g.centeredText(font,Component.translatable(automation?"glassgarden.automation":"glassgarden.recipes"),x+106,y+9,0xffffffff);
    button(g,x+184,y+5,20,18,"×",mx,my,true);
+   if(automation){
+    for(int j=0;j<7;j++){
+     int mode=(menu.control.get()>>(2*j))&3;
+     String side=Component.translatable("glassgarden.side"+j).getString();
+     String action=Component.translatable("glassgarden."+(j==6?"signal":"mode")+mode).getString();
+     button(g,x+9,y+26+j*23,194,20,side+"  /  "+action,mx,my,true);
+    }
+    return;
+   }
    g.centeredText(font,Component.translatable("glassgarden.seed"),x+54,y+25,accent);
    g.centeredText(font,Component.translatable("glassgarden.crop"),x+158,y+25,accent);
    for(int i=0;i<PAGE&&page*PAGE+i<rows.size();i++){

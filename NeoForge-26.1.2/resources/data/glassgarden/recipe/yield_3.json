@@ -1,0 +1,16 @@
+{
+  "result": {
+    "count": 1,
+    "id": "glassgarden:yield_3"
+  },
+  "pattern": [
+    " G ",
+    "GCG",
+    " G "
+  ],
+  "key": {
+    "G": "minecraft:golden_carrot",
+    "C": "glassgarden:upgrade_3"
+  },
+  "type": "minecraft:crafting_shaped"
+}

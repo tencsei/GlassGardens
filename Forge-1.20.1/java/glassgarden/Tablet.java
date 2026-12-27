@@ -21,7 +21,30 @@ import net.minecraftforge.event.entity.player.PlayerEvent;
 
 final class Tablet extends Item {
  Tablet(){super(new Properties().stacksTo(1));}
- record Rule(Item product,int fe){}
+ record Rule(Item product,int fe,int ticks,int tier,int min,int max,int chance,Item second,int low,int high,int odds){
+  Rule(Item p,int fe){this(p,fe,0,1,1,1,100,Items.AIR,1,1,100);}
+  String extra(){return equals(new Rule(product,fe))?"":ticks+","+tier+","+min+","+max+","+chance+","+id(second)+","+low+","+high+","+odds;}
+  static Rule parse(Item p,int fe,String raw){
+   if(raw.isEmpty())return new Rule(p,fe);
+   try{
+    String[] a=raw.split(",",-1);
+    if(a.length!=9)return null;
+    Item other=item(ResourceLocation.tryParse(a[5]));
+    if(other==null||other==Garden.tablet.get()||!id(other).toString().equals(a[5]))return null;
+    int[] n=new int[9];
+    for(int k=0;k<9;k++)if(k!=5)n[k]=Integer.parseInt(a[k]);
+    if(n[0]<0||n[0]>1200000||n[1]<1||n[1]>4)return null;
+    for(int k:new int[]{2,6})if(n[k]<1||n[k]>n[k+1]||n[k+1]>64||n[k+2]<1||n[k+2]>100)return null;
+    return new Rule(p,fe,n[0],n[1],n[2],n[3],n[4],other,n[6],n[7],n[8]);
+   }catch(RuntimeException ex){return null;}
+  }
+  java.util.List<ItemStack> roll(net.minecraft.server.level.ServerLevel level){
+   var drops=new java.util.ArrayList<ItemStack>();
+   if(level.getRandom().nextInt(100)<chance)drops.add(new ItemStack(product,min+level.getRandom().nextInt(max-min+1)));
+   if(second!=Items.AIR&&level.getRandom().nextInt(100)<odds)drops.add(new ItemStack(second,low+level.getRandom().nextInt(high-low+1)));
+   return drops;
+  }
+ }
  static ResourceLocation id(Item i){return ForgeRegistries.ITEMS.getKey(i);}
  static Item item(ResourceLocation key){return key==null?null:ForgeRegistries.ITEMS.getValue(key);}
  static class Book extends SavedData {
@@ -33,9 +56,10 @@ final class Tablet extends Item {
    for(String key:tag.getAllKeys()){
     var row=tag.getCompound(key);
     Item seed=item(ResourceLocation.tryParse(key)),out=item(ResourceLocation.tryParse(row.getString("out")));
+    String extra=row.getString("advanced");
     int fe=row.getInt("fe");
-    if(seed!=null&&out!=null&&out!=Items.AIR&&out!=Garden.tablet.get()&&fe>=0&&Garden.valid(new ItemStack(seed)))
-     book.rules.put(seed,new Rule(out,fe));
+    if(seed!=null&&out!=null&&Rule.parse(out,fe,extra)!=null&&out!=Items.AIR&&out!=Garden.tablet.get()&&fe>=0&&Garden.valid(new ItemStack(seed)))
+     book.rules.put(seed,Rule.parse(out,fe,extra));
     else book.missing.put(key,row.copy());
    }
    return book;
@@ -45,7 +69,7 @@ final class Tablet extends Item {
    rules.forEach((seed,r)->{
     var row=new CompoundTag();
     row.putString("out",id(r.product()).toString());
-    row.putInt("fe",r.fe());
+    row.putInt("fe",r.fe());row.putString("advanced",r.extra());
     tag.put(id(seed).toString(),row);
    });
    return tag;
@@ -82,15 +106,15 @@ final class Tablet extends Item {
    }
   });
  }
- static final SimpleChannel NET=NetworkRegistry.newSimpleChannel(new ResourceLocation("glassgarden","tablet"),()->"1","1"::equals,"1"::equals);
- record Edit(ResourceLocation seed,ResourceLocation out,int fe){}
+ static final SimpleChannel NET=NetworkRegistry.newSimpleChannel(new ResourceLocation("glassgarden","tablet"),()->"2","2"::equals,"2"::equals);
+ record Edit(ResourceLocation seed,ResourceLocation out,int fe,String extra){}
  record Sync(CompoundTag data,boolean open){}
  static Book client=new Book();
  static Runnable recipesChanged=()->{};
  static void register(){
   NET.messageBuilder(Edit.class,0,NetworkDirection.PLAY_TO_SERVER)
-   .encoder((m,b)->{b.writeResourceLocation(m.seed);b.writeResourceLocation(m.out);b.writeInt(m.fe);})
-   .decoder(b->new Edit(b.readResourceLocation(),b.readResourceLocation(),b.readInt()))
+   .encoder((m,b)->{b.writeResourceLocation(m.seed);b.writeResourceLocation(m.out);b.writeInt(m.fe);b.writeUtf(m.extra,256);})
+   .decoder(b->new Edit(b.readResourceLocation(),b.readResourceLocation(),b.readInt(),b.readUtf(256)))
    .consumerMainThread((m,c)->apply(c.get().getSender(),m)).add();
   NET.messageBuilder(Sync.class,1,NetworkDirection.PLAY_TO_CLIENT)
    .encoder((m,b)->{b.writeNbt(m.data);b.writeBoolean(m.open);})
@@ -129,7 +153,9 @@ final class Tablet extends Item {
       ||edit.fe<0||edit.fe>Math.max(Garden.capacity(1),Math.max(Garden.capacity(2),Math.max(Garden.capacity(3),Garden.capacity(4))))){
     p.displayClientMessage(Component.translatable("glassgarden.invalid"),true);return;
    }
-   book.rules.put(seed,new Rule(out,edit.fe));
+   var parsed=Rule.parse(out,edit.fe,edit.extra);
+   if(parsed==null||!parsed.second().isEnabled(p.level().enabledFeatures()))return;
+   book.rules.put(seed,parsed);
   }
   book.missing.remove(edit.seed.toString());
   try{write(FILE,book);}

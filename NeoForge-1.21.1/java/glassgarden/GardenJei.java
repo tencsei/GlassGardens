@@ -19,7 +19,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 
 @JeiPlugin
 public class GardenJei implements IModPlugin {
- public record Crop(Item seed,Item result,int count){}
+ public record Crop(Item seed,Item result,int count,Tablet.Rule parameters){}
  static final RecipeType<Crop> TYPE=RecipeType.create("glassgarden","growing",Crop.class);
  public ResourceLocation getPluginUid(){return ResourceLocation.fromNamespaceAndPath("glassgarden","jei");}
  static ItemStack house(int t){return new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("glassgarden","greenhouse_"+t)));}
@@ -37,7 +37,7 @@ public class GardenJei implements IModPlugin {
    if(!Garden.valid(stack))continue;
    var rule=Tablet.client.rules.get(seed);
    var result=rule==null?Garden.exampleProduct(stack):rule.product();
-   list.add(new Crop(seed,result,rule==null&&result==Items.NETHER_WART?2:1));
+   list.add(new Crop(seed,result,rule!=null?rule.min():result==Items.NETHER_WART?2:1,rule));
   }
   return list;
  }
@@ -64,7 +64,7 @@ public class GardenJei implements IModPlugin {
  static class Category implements IRecipeCategory<Crop>{
   final IDrawable bg,icon,arrow,slot;
   Category(IGuiHelper h){
-   bg=h.createBlankDrawable(146,46);icon=h.createDrawableItemStack(house(4));
+   bg=h.createBlankDrawable(146,72);icon=h.createDrawableItemStack(house(4));
    arrow=h.getRecipeArrow();slot=h.getSlotDrawable();
   }
   public RecipeType<Crop> getRecipeType(){return TYPE;}
@@ -72,16 +72,24 @@ public class GardenJei implements IModPlugin {
   public IDrawable getIcon(){return icon;}
   public IDrawable getBackground(){return bg;}
   public int getWidth(){return 146;}
-  public int getHeight(){return 46;}
+  public int getHeight(){return 72;}
   public void setRecipe(IRecipeLayoutBuilder b,Crop c,IFocusGroup focus){
    b.addSlot(RecipeIngredientRole.INPUT,27,5).addItemStack(new ItemStack(c.seed()));
-   if(c.result()!=Items.AIR)b.addSlot(RecipeIngredientRole.OUTPUT,103,5).addItemStack(new ItemStack(c.result(),c.count()));
+   if(c.result()!=Items.AIR)b.addSlot(RecipeIngredientRole.OUTPUT,103,5).addItemStack(new ItemStack(c.result(),Math.min(c.count(),new ItemStack(c.result()).getMaxStackSize())));
+   var second=Tablet.client.rules.get(c.seed());
+   if(second!=null&&second.second()!=Items.AIR)b.addSlot(RecipeIngredientRole.OUTPUT,124,5).addItemStack(new ItemStack(second.second()));
   }
   public void draw(Crop c,IRecipeSlotsView slots,GuiGraphics g,double mx,double my){
    var font=Minecraft.getInstance().font;
    slot.draw(g,26,4);slot.draw(g,102,4);arrow.draw(g,61,5);
    if(c.result()==Items.AIR)g.drawCenteredString(font,"?",111,9,0xffffffff);
    var rule=Tablet.client.rules.get(c.seed());
+   if(rule!=null){
+    g.drawCenteredString(font,rule.fe()+" FE/t  T"+rule.tier()+(rule.ticks()==0?"":"  "+rule.ticks()+"t"),73,28,0xff333333);
+    g.drawCenteredString(font,"#1   "+rule.min()+"-"+rule.max()+"   "+rule.chance()+"%",73,42,0xff333333);
+    if(rule.second()!=Items.AIR)g.drawCenteredString(font,"#2   "+rule.low()+"-"+rule.high()+"   "+rule.odds()+"%",73,55,0xff333333);
+    return;
+   }
    Component info=rule!=null?Component.literal(rule.fe()+" ").append(Component.translatable("glassgarden.rate")):
     Component.translatable(c.result()==Items.AIR?"glassgarden.variable": "glassgarden.tiercost");
    g.drawString(font,info,(146-font.width(info))/2,31,0xff333333,false);

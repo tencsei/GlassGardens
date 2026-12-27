@@ -23,7 +23,30 @@ import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 
 final class Tablet extends Item {
  Tablet(Properties p){super(p.stacksTo(1));}
- record Rule(Item product,int fe){}
+ record Rule(Item product,int fe,int ticks,int tier,int min,int max,int chance,Item second,int low,int high,int odds){
+  Rule(Item p,int fe){this(p,fe,0,1,1,1,100,Items.AIR,1,1,100);}
+  String extra(){return equals(new Rule(product,fe))?"":ticks+","+tier+","+min+","+max+","+chance+","+id(second)+","+low+","+high+","+odds;}
+  static Rule parse(Item p,int fe,String raw){
+   if(raw.isEmpty())return new Rule(p,fe);
+   try{
+    String[] a=raw.split(",",-1);
+    if(a.length!=9)return null;
+    Item other=item(Identifier.tryParse(a[5]));
+    if(other==null||other==Garden.tablet.get()||!id(other).toString().equals(a[5]))return null;
+    int[] n=new int[9];
+    for(int k=0;k<9;k++)if(k!=5)n[k]=Integer.parseInt(a[k]);
+    if(n[0]<0||n[0]>1200000||n[1]<1||n[1]>4)return null;
+    for(int k:new int[]{2,6})if(n[k]<1||n[k]>n[k+1]||n[k+1]>64||n[k+2]<1||n[k+2]>100)return null;
+    return new Rule(p,fe,n[0],n[1],n[2],n[3],n[4],other,n[6],n[7],n[8]);
+   }catch(RuntimeException ex){return null;}
+  }
+  java.util.List<ItemStack> roll(net.minecraft.server.level.ServerLevel level){
+   var drops=new java.util.ArrayList<ItemStack>();
+   if(level.getRandom().nextInt(100)<chance)drops.add(new ItemStack(product,min+level.getRandom().nextInt(max-min+1)));
+   if(second!=Items.AIR&&level.getRandom().nextInt(100)<odds)drops.add(new ItemStack(second,low+level.getRandom().nextInt(high-low+1)));
+   return drops;
+  }
+ }
  static Identifier id(Item i){return BuiltInRegistries.ITEM.getKey(i);}
  static Item item(Identifier key){return key==null?null:BuiltInRegistries.ITEM.getValue(key);}
  static class Book {
@@ -35,9 +58,10 @@ final class Tablet extends Item {
    for(String key:tag.keySet()){
     var row=tag.getCompoundOrEmpty(key);
     Item seed=item(Identifier.tryParse(key)),out=item(Identifier.tryParse(row.getStringOr("out","")));
+    String extra=row.getStringOr("advanced","");
     int fe=row.getIntOr("fe",0);
-    if(seed!=null&&out!=null&&out!=Items.AIR&&out!=Garden.tablet.get()&&fe>=0&&Garden.valid(new ItemStack(seed)))
-     book.rules.put(seed,new Rule(out,fe));
+    if(seed!=null&&out!=null&&Rule.parse(out,fe,extra)!=null&&out!=Items.AIR&&out!=Garden.tablet.get()&&fe>=0&&Garden.valid(new ItemStack(seed)))
+     book.rules.put(seed,Rule.parse(out,fe,extra));
     else book.missing.put(key,row.copy());
    }
    return book;
@@ -47,7 +71,7 @@ final class Tablet extends Item {
    rules.forEach((seed,r)->{
     var row=new CompoundTag();
     row.putString("out",id(r.product()).toString());
-    row.putInt("fe",r.fe());
+    row.putInt("fe",r.fe());row.putString("advanced",r.extra());
     tag.put(id(seed).toString(),row);
    });
    return tag;
@@ -84,7 +108,7 @@ final class Tablet extends Item {
    }
   });
  }
- record Edit(Identifier seed,Identifier out,int fe) implements CustomPacketPayload{
+ record Edit(Identifier seed,Identifier out,int fe,String extra) implements CustomPacketPayload{
   static final Type<Edit> ID=new Type<>(Identifier.fromNamespaceAndPath("glassgarden","edit"));
   public Type<Edit> type(){return ID;}
  }
@@ -96,10 +120,10 @@ final class Tablet extends Item {
  static Runnable recipesChanged=()->{};
  static void register(net.neoforged.bus.api.IEventBus bus){
   bus.addListener((net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent e)->{
-   var r=e.registrar("1");
+   var r=e.registrar("2");
    r.playToServer(Edit.ID,StreamCodec.<RegistryFriendlyByteBuf,Edit>of((b,m)->{
-    b.writeUtf(m.seed.toString());b.writeUtf(m.out.toString());b.writeInt(m.fe);
-   },b->new Edit(Identifier.parse(b.readUtf()),Identifier.parse(b.readUtf()),b.readInt())),
+    b.writeUtf(m.seed.toString());b.writeUtf(m.out.toString());b.writeInt(m.fe);b.writeUtf(m.extra,256);
+   },b->new Edit(Identifier.parse(b.readUtf()),Identifier.parse(b.readUtf()),b.readInt(),b.readUtf(256))),
    (m,c)->apply((ServerPlayer)c.player(),m));
    r.playToClient(Sync.ID,StreamCodec.<RegistryFriendlyByteBuf,Sync>of((b,m)->{
     b.writeNbt(m.data);b.writeBoolean(m.open);
@@ -138,7 +162,9 @@ final class Tablet extends Item {
       ||edit.fe<0||edit.fe>Math.max(Garden.capacity(1),Math.max(Garden.capacity(2),Math.max(Garden.capacity(3),Garden.capacity(4))))){
     p.displayClientMessage(Component.translatable("glassgarden.invalid"),true);return;
    }
-   book.rules.put(seed,new Rule(out,edit.fe));
+   var parsed=Rule.parse(out,edit.fe,edit.extra);
+   if(parsed==null||!parsed.second().isEnabled(p.level().enabledFeatures()))return;
+   book.rules.put(seed,parsed);
   }
   book.missing.remove(edit.seed.toString());
   try{write(FILE,book);}

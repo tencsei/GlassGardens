@@ -1,4 +1,4 @@
-# GlassGardens 2.0.0 for Minecraft 1.20.1
+# GlassGardens 2.1.0 for Minecraft 1.20.1
 
 Use JDK 17. The Gradle wrapper downloads Gradle 8.8 and resolves Forge 47.4.28 with official Minecraft mappings. The first build needs internet access.
 
@@ -46,3 +46,4 @@ Install JEI on the client for the growing category. All four gardens are catalys
 Install Jade on both server and client for server-side growth, remaining active time, power and warnings. Hover over the red panel in the greenhouse to see the issue even without Jade.
 
 Harvesting a garden as a block item copies its contents, charge and growth into BlockEntityTag. Placing the item restores the garden. The three upgrade recipes relocate the input, output and chip slots to the larger layout. This does not bypass disabled drops or protect dropped items from destruction.
+

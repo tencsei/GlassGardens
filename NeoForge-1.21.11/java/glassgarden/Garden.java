@@ -39,20 +39,22 @@ public class Garden {
  static final List<Supplier<Chip>> chips=new ArrayList<>();
  static class Chip extends Item {
   final int tier;
-  Chip(int tier,Item.Properties p){super(p.stacksTo(8));this.tier=tier;}
+  final int kind;
+  Chip(int kind,int tier,Item.Properties p){super(p.stacksTo(8));this.tier=tier;this.kind=kind;}
  }
  public Garden(IEventBus bus,net.neoforged.fml.ModContainer container){
   Tablet.register(bus);
   container.registerConfig(net.neoforged.fml.config.ModConfig.Type.COMMON,Settings.SPEC,"glassgarden.toml");
-  bus.addListener((RegisterCapabilitiesEvent e)->e.registerBlockEntity(Capabilities.Energy.BLOCK,type.get(),(farm,side)->farm.power));
+  bus.addListener((RegisterCapabilitiesEvent e)->e.registerBlockEntity(Capabilities.Energy.BLOCK,type.get(),(farm,side)->farm.accept(side)?farm.power:null));
   var serializers=DeferredRegister.create(Registries.RECIPE_SERIALIZER,ID);
   serializers.register("upgrade_house",()->UpgradeRecipe.CODEC);
   serializers.register(bus);
   var blocks=DeferredRegister.createBlocks(ID);
   var items=DeferredRegister.createItems(ID);
-  for(int i=1;i<=3;i++){
+  for(int k=0;k<4;k++)for(int i=1;i<=3;i++){
+   int kind=k;String prefix=new String[]{"upgrade","eco","yield","fortune"}[k];
    int tier=i;
-   chips.add(items.registerItem("upgrade_"+i,p->new Chip(tier,p)));
+   chips.add(items.registerItem(prefix+"_"+i,p->new Chip(kind,tier,p)));
   }
   tablet=items.registerItem("tablet",Tablet::new);
   var entities=DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE,ID);
@@ -144,7 +146,7 @@ public class Garden {
  }
  static List<ItemStack> harvest(ItemStack s,ServerLevel l,BlockPos p){
   var rule=Tablet.book(l).rules.get(s.getItem());
-  if(rule!=null)return List.of(new ItemStack(rule.product()));
+  if(rule!=null)return rule.roll(l);
   Item product=fixedProduct(s);
   if(product!=Items.AIR)return List.of(new ItemStack(product,product==Items.NETHER_WART?2:1));
   if(s.getItem() instanceof BlockItem b){
@@ -159,13 +161,50 @@ public class Garden {
  }
  static class Farm extends BlockEntity implements MenuProvider {
   final int t,n;
+  int ports,signal,cycleLength;
+  int period(){return cycleLength>0?cycleLength:duration(t);}
+  int mode(Direction d){return d==null?0:(ports>>(2*d.ordinal()))&3;}
+  boolean accept(Direction d){return (mode(d)&2)==0;}
+  void configure(int id){
+   if(id==6)signal=(signal+1)%3;
+   else{
+    int shift=id*2;
+    ports=(ports&~(3<<shift))|((((ports>>shift)+1)&3)<<shift);
+    invalidateCapabilities();
+   }
+   setChanged();
+  }
+  int strength(int kind){
+   var s=bag.getItem(size(t));
+   return s.getItem() instanceof Chip c&&c.kind==kind?Math.min(s.getCount(),8)*c.tier:0;
+  }
+  void collect(ItemStack seed,ServerLevel l){
+   var drops=harvest(seed,l,worldPosition);
+   int boost=strength(2)*5;
+   boolean lucky=strength(3)>0&&l.getRandom().nextInt(100)<strength(3)*3;
+   for(var drop:drops){
+    if(drop.isEmpty())continue;
+    int count=drop.getCount();
+    int total=count+(lucky?count:0)+count*boost/100;
+    if(count*boost%100>0&&l.getRandom().nextInt(100)<count*boost%100)total++;
+    while(total>0){int part=Math.min(total,drop.getMaxStackSize());waiting.add(drop.copyWithCount(part));total-=part;}
+   }
+  }
   final SimpleContainer bag;
   int time,side,exportClock,fraction;
   long required;
   int problem;
+  boolean delivering;
   List<ItemStack> waiting;
-  boolean hasData(){return !bag.isEmpty()||power.getEnergyStored()>0||time>0;}
-  int remaining(){return (int)Math.ceil(Math.max(0,duration(t)*100-time*100-fraction)/(100.0+bonus(false)));}
+  void deliver(){
+   var rest=new ArrayList<ItemStack>();
+   for(var drop:waiting){store(drop);if(!drop.isEmpty())rest.add(drop);}
+   delivering=!rest.isEmpty();
+   waiting=delivering?rest:null;
+   setChanged();
+  }
+  boolean hasData(){return delivering||ports!=0||signal!=0||!bag.isEmpty()||power.getEnergyStored()>0||time>0;}
+  int remaining(){return (int)Math.ceil(Math.max(0,period()*100-time*100-fraction)/(100.0+bonus(false)));}
   boolean fits(List<ItemStack> drops){
    var slots=new ItemStack[size(t)-n];
    for(int i=0;i<slots.length;i++)slots[i]=bag.getItem(i+n).copy();
@@ -188,11 +227,12 @@ public class Garden {
   int bonus(boolean energy){
    ItemStack stack=bag.getItem(size(t));
    if(stack.isEmpty()||!(stack.getItem() instanceof Chip chip))return 0;
+   if(chip.kind!=0)return energy?(-3*strength(1)+4*strength(2)+2*strength(3)):0;
    return Math.min(stack.getCount(),8)*(energy?Settings.drain:Settings.speed)[chip.tier].get();
   }
   int cycleTicks(){
    int rate=100+bonus(false);
-   return (duration(t)*100+rate-1)/rate;
+   return (period()*100+rate-1)/rate;
   }
   String planting="";
   final Item[] previousSeeds=new Item[inputs(4)];
@@ -204,7 +244,7 @@ public class Garden {
     Item seed=bag.getItem(i).getItem();
     key.append(Tablet.id(seed)).append("/");
     var r=rules.get(seed);
-    if(r!=null)key.append(Tablet.id(r.product())).append("@").append(r.fe());
+    if(r!=null)key.append(Tablet.id(r.product())).append("@").append(r.fe()).append(r.extra());
     key.append("|");
    }
    return key.toString();
@@ -235,7 +275,7 @@ public class Garden {
    for(int i=0;i<contents.size();i++)contents.set(i,bag.getItem(i));
    ContainerHelper.saveAllItems(out,contents);
    if(waiting!=null)out.store("Pending",ItemStack.CODEC.listOf(),waiting);
-   out.putString("Planting",planting);
+   out.putString("Planting",planting);out.putInt("Ports",ports);out.putInt("Signal",signal);out.putInt("Delivering",delivering?1:0);
    out.putInt("Fraction",fraction);
    out.putInt("Time",time);
    out.putInt("Energy",power.getEnergyStored());
@@ -247,6 +287,8 @@ public class Garden {
    for(int i=0;i<contents.size();i++)bag.setItem(i,contents.get(i));
    Arrays.fill(previousSeeds,null);
    waiting=in.read("Pending",ItemStack.CODEC.listOf()).orElse(null);
+   delivering=in.getIntOr("Delivering",0)==1&&waiting!=null;
+   ports=in.getIntOr("Ports",0)&4095;signal=Math.min(2,Math.max(0,in.getIntOr("Signal",0)));
    planting=in.getStringOr("Planting","");
    fraction=Math.max(0,Math.min(99,in.getIntOr("Fraction",0)));
    time=Math.max(0,in.getIntOr("Time",0));
@@ -262,13 +304,17 @@ public class Garden {
   void tick(ServerLevel l){
    power.resize(capacity(t));
    if(++exportClock>=20){exportClock=0;export(l);}
+   if(delivering){
+    problem=1;required=0;
+    for(int j=n;j<size(t);j++)if(bag.getItem(j).isEmpty()){deliver();break;}
+    if(delivering)return;
+   }
    boolean planted=false,space=false;
    int emptySlots=0;
    for(int i=0;i<n;i++)if(!bag.getItem(i).isEmpty())planted=true;
    problem=0;
    if(!planted){required=0;waiting=null;if(time!=0||fraction!=0){time=0;fraction=0;setChanged();}stage(l,0);return;}
-   int cycle=duration(t);
-   time=Math.min(time,cycle-1);
+   int cycle=1;boolean locked=false;
    for(int i=n;i<size(t);i++){
     ItemStack slot=bag.getItem(i);
     if(slot.isEmpty())emptySlots++;
@@ -287,8 +333,10 @@ public class Garden {
     }
     if(stack.isEmpty())continue;
     if(rule==null)defaults=true;
-    else price+=rule.fe();
+    else {price+=rule.fe();if(t<rule.tier())locked=true;}
+    cycle=Math.max(cycle,rule==null||rule.ticks()==0?duration(t):rule.ticks());
    }
+   cycleLength=cycle;time=Math.min(time,cycle-1);
    if(defaults)price+=cost(t);
    required=price=(price*(100L+bonus(true))+99)/100;
    String current=changed?signature(l):planting;
@@ -301,11 +349,13 @@ public class Garden {
      if(seed.isEmpty())continue;
      var rule=rules.get(seed.getItem());
      Item item=rule==null?exampleProduct(seed):rule.product();
-     if(item!=Items.AIR)expected.add(new ItemStack(item,rule==null&&item==Items.NETHER_WART?2:1));
+     if(rule==null&&item!=Items.AIR)expected.add(new ItemStack(item,rule==null&&item==Items.NETHER_WART?2:1));
     }
     space=fits(expected);
    }
-   if(!space)problem=1;
+   if(locked)problem=5;
+   else if(signal!=0&&l.hasNeighborSignal(worldPosition)!=(signal==1))problem=4;
+   else if(!space)problem=1;
    else if(price>power.getMaxEnergyStored())problem=3;
    else if(available<price)problem=2;
    if(problem==0&&finishing){
@@ -313,11 +363,11 @@ public class Garden {
      waiting=new ArrayList<>();
      for(int i=0;i<n;i++){
       var seed=bag.getItem(i);
-      if(!seed.isEmpty())waiting.addAll(harvest(seed,l,worldPosition));
+      if(!seed.isEmpty())collect(seed,l);
      }
      setChanged();
     }
-    if(!fits(waiting))problem=1;
+    if(emptySlots<size(t)-n&&!fits(waiting))problem=1;
    }
    if(problem!=0){stage(l,1+time*8/cycle);return;}
    power.set(available-(int)price);if(price==0)setChanged();
@@ -326,8 +376,7 @@ public class Garden {
    fraction%=100;
    if(finishing){
     time=0;fraction=0;setChanged();
-    for(var drop:waiting)store(drop);
-    waiting=null;
+    deliver();
    }
    stage(l,1+time*8/cycle);
    if(time==0)export(l);
@@ -348,7 +397,7 @@ public class Garden {
     int i=n;
     while(i<size(t)&&bag.getItem(i).isEmpty())i++;
     if(i==size(t))return;
-    Direction dir=Direction.values()[(side+j)%6];
+    Direction dir=Direction.values()[(side+j)%6];if((mode(dir)&1)!=0)continue;
     BlockPos pos=worldPosition.relative(dir);
     if(!l.hasChunkAt(pos))continue;
     var neighbor=l.getBlockEntity(pos);
@@ -368,6 +417,12 @@ public class Garden {
  }
  static class Panel extends AbstractContainerMenu {
   final int t,total;
+  final Farm target;
+  final DataSlot control;
+  public boolean clickMenuButton(Player player,int id){
+   if(target==null||id<0||id>6||!stillValid(player)||target.isRemoved())return false;
+   target.configure(id);broadcastChanges();return true;
+  }
   final Container bag;
   final DataSlot progress,problem;
   final DataSlot[] stats=new DataSlot[8];
@@ -383,7 +438,11 @@ public class Garden {
    this(id,inv,tier,container,null);
   }
   Panel(int id,Inventory inv,int tier,Container container,Farm farm){
-   super(menus.get(tier-1).get(),id);t=tier;total=size(t)+1;bag=container;
+   super(menus.get(tier-1).get(),id);t=tier;total=size(t)+1;bag=container;target=farm;
+   control=addDataSlot(farm==null?DataSlot.standalone():new DataSlot(){
+    public int get(){return farm.ports|(farm.signal<<12);}
+    public void set(int v){}
+   });
    for(int i=0;i<4;i++){
     int part=i;
     energyParts[i]=addDataSlot(farm==null?DataSlot.standalone():new DataSlot(){
@@ -400,7 +459,7 @@ public class Garden {
    });
    progress=addDataSlot(farm==null?DataSlot.standalone():new DataSlot(){
     public int get(){
-     for(int i=0;i<farm.n;i++)if(!bag.getItem(i).isEmpty())return Math.min(50,1+farm.time*50/duration(t));
+     for(int i=0;i<farm.n;i++)if(!bag.getItem(i).isEmpty())return Math.min(50,1+farm.time*50/farm.period());
      return 0;
     }
     public void set(int value){}

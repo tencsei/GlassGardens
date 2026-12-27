@@ -13,6 +13,45 @@ import net.minecraftforge.registries.ForgeRegistries;
 @GameTestHolder("glassgarden")
 @PrefixGameTestTemplate(false)
 public class GardenTests {
+ static void automation(Garden.Farm f,net.minecraft.server.level.ServerLevel l){
+  var rules=Tablet.book(l).rules;
+  var old=rules.get(Items.WHEAT_SEEDS);
+  var recipe=Tablet.Rule.parse(Items.DIAMOND,100,"3,2,2,2,100,minecraft:emerald,1,1,100");
+  if(recipe==null||!recipe.equals(Tablet.Rule.parse(Items.DIAMOND,100,recipe.extra())))throw new AssertionError("recipe");
+  if(Tablet.Rule.parse(Items.DIAMOND,100,"1,1,3,2,100,minecraft:air,1,1,100")!=null)throw new AssertionError("range");
+  rules.put(Items.WHEAT_SEEDS,recipe);
+  f.bag.setItem(0,new ItemStack(Items.WHEAT_SEEDS));
+  f.power.set(5000);
+  f.configure(0);f.configure(0);
+  if(f.accept(net.minecraft.core.Direction.DOWN)||!f.accept(net.minecraft.core.Direction.UP))throw new AssertionError("sides");
+  f.configure(0);f.configure(0);
+  f.configure(6);f.tick(l);
+  if(f.problem!=(f.t==1?5:4)||f.power.getEnergyStored()!=5000)throw new AssertionError("pause");
+  f.configure(6);f.configure(6);
+  if(f.t>1){
+   f.bag.setItem(Garden.size(f.t),new ItemStack(Garden.chips.get(5).get(),8));
+   for(int k=0;k<3;k++)f.tick(l);
+   if(f.power.getEnergyStored()!=4916||f.bag.countItem(Items.DIAMOND)!=2||f.bag.countItem(Items.EMERALD)!=1)throw new AssertionError("eco");
+   f.bag.setItem(Garden.size(f.t),new ItemStack(Garden.chips.get(7).get(),5));
+   for(int k=0;k<3;k++)f.tick(l);
+   if(f.bag.countItem(Items.DIAMOND)!=5)throw new AssertionError("yield");
+   f.bag.setItem(Garden.size(f.t),new ItemStack(Garden.chips.get(11).get(),8));
+   if(f.bonus(true)!=48||f.strength(3)!=24)throw new AssertionError("fortune");
+  }
+  if(f.t==2){
+   f.bag.clearContent();
+   f.bag.setItem(0,new ItemStack(Items.WHEAT_SEEDS));
+   rules.put(Items.WHEAT_SEEDS,new Tablet.Rule(Items.IRON_SWORD,1,1,1,14,14,100,Items.AIR,1,1,100));
+   f.tick(l);
+   if(!f.delivering||f.bag.countItem(Items.IRON_SWORD)!=12)throw new AssertionError("overflow");
+   int charged=f.power.getEnergyStored();
+   f.bag.clearContent();f.tick(l);
+   if(f.delivering||f.bag.countItem(Items.IRON_SWORD)!=2||charged!=f.power.getEnergyStored())throw new AssertionError("remainder");
+  }
+  f.bag.clearContent();f.tick(l);f.power.set(0);
+  if(old==null)rules.remove(Items.WHEAT_SEEDS);else rules.put(Items.WHEAT_SEEDS,old);
+  System.out.println("AUTOMATION PASS "+f.t);
+ }
  static void check(boolean ok,String message){if(!ok)throw new AssertionError(message);}
  @GameTest(template="empty",timeoutTicks=200)
  public static void cycles(GameTestHelper helper) throws java.io.IOException {
@@ -23,7 +62,7 @@ public class GardenTests {
    var block=ForgeRegistries.BLOCKS.getValue(id);
    check(level.getRecipeManager().byKey(id).isPresent(),"missing recipe "+id);
    level.setBlockAndUpdate(pos,block.defaultBlockState());
-   var farm=(Garden.Farm)level.getBlockEntity(pos);
+   var farm=(Garden.Farm)level.getBlockEntity(pos);automation(farm,level);
    check(farm.n==new int[]{0,1,3,6,9}[tier]&&farm.bag.getContainerSize()==farm.n+tier*6+1,"slots");
    var player=net.minecraftforge.common.util.FakePlayerFactory.getMinecraft(level);
    var panel=(Garden.Panel)farm.createMenu(1,player.getInventory(),player);
@@ -122,7 +161,7 @@ public class GardenTests {
    System.out.println("GlassGardens PASS tier "+tier);
   }
   var book=Tablet.book(level);
-  var farm=(Garden.Farm)level.getBlockEntity(pos);
+  var farm=(Garden.Farm)level.getBlockEntity(pos);automation(farm,level);
   farm.bag.clearContent();
   farm.bag.setItem(0,new ItemStack(Items.WHEAT_SEEDS));
   farm.bag.setItem(1,new ItemStack(Items.WHEAT_SEEDS));
@@ -190,6 +229,7 @@ public class GardenTests {
   helper.succeed();
  }
 }
+
 
 
 

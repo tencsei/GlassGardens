@@ -21,7 +21,7 @@ public class GardenJade implements IWailaPlugin {
     d.putLong("rate",f.required);
     d.putInt("problem",f.problem);
     d.putInt("plants",f.getBlockState().getValue(Garden.COUNT));
-    d.putInt("percent",(100*f.time+f.fraction)/Garden.duration(f.t));
+    d.putInt("percent",(100*f.time+f.fraction)/f.period());
     d.putInt("ticks",f.remaining());
     root.put("glassgarden",d);
    }
